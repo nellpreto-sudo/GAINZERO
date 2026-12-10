@@ -1,0 +1,409 @@
+#include "PluginEditor.h"
+#include "MixData.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+    // Paleta escura com acento verde
+    const juce::Colour cBg      { 0xff0a0c0f };
+    const juce::Colour cPanel   { 0xff12161b };
+    const juce::Colour cLine    { 0xff242a32 };
+    const juce::Colour cText    { 0xffe9edf2 };
+    const juce::Colour cMuted   { 0xff7b8694 };
+    const juce::Colour cAccent  { 0xff22e07a };
+    const juce::Colour cGrave   { 0xffff5c8a };
+    const juce::Colour cMedio   { 0xfff5b83d };
+    const juce::Colour cAgudo   { 0xff35c5f0 };
+
+    constexpr float dbTop = 0.0f, dbBottom = -36.0f;
+    constexpr int W = 880, H = 590;
+
+    juce::String U8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
+
+    juce::Colour bandColour (gz::Band b)
+    {
+        return b == gz::Band::grave ? cGrave : b == gz::Band::medio ? cMedio : cAgudo;
+    }
+
+    juce::Font font (float h, bool bold = false)
+    {
+        return juce::Font (juce::FontOptions (h, bold ? juce::Font::bold : juce::Font::plain));
+    }
+
+    int textWidth (const juce::Font& f, const juce::String& s)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (f, s, 0.0f, 0.0f);
+        return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+    }
+
+    // -9,5  /  -10  (vírgula decimal, arredondado a 0,5)
+    juce::String fmt (float v)
+    {
+        const double r = std::round ((double) v * 2.0) / 2.0;
+        juce::String s = juce::exactlyEqual (r, std::floor (r)) ? juce::String ((int) r) : juce::String (r, 1);
+        return s.replace (".", ",");
+    }
+}
+
+GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
+    : AudioProcessorEditor (&p), proc (p)
+{
+    setSize (W, H);
+    setResizable (false, false);
+
+    slider.setSliderStyle (juce::Slider::LinearHorizontal);
+    slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    slider.setColour (juce::Slider::trackColourId, cAccent);
+    slider.setColour (juce::Slider::backgroundColourId, cLine);
+    slider.setColour (juce::Slider::thumbColourId, cText);
+    slider.setDoubleClickReturnValue (true, gz::kickDefault);
+    addAndMakeVisible (slider);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "kick", slider);
+
+    for (int v : { -14, -12, -10, -8, -6 })
+    {
+        auto* b = presetButtons.add (new juce::TextButton (juce::String (v)));
+        b->setColour (juce::TextButton::buttonColourId, cPanel);
+        b->setColour (juce::TextButton::buttonOnColourId, cAccent);
+        b->setColour (juce::TextButton::textColourOffId, cText);
+        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        b->onClick = [this, v] { setKick ((float) v); };
+        addAndMakeVisible (b);
+    }
+
+    startTimerHz (20);
+}
+
+GainZeroEditor::~GainZeroEditor()
+{
+    stopTimer();
+}
+
+float GainZeroEditor::getKick() const
+{
+    return proc.apvts.getRawParameterValue ("kick")->load();
+}
+
+void GainZeroEditor::setKick (float db)
+{
+    if (auto* p = proc.apvts.getParameter ("kick"))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (db));
+        p->endChangeGesture();
+    }
+}
+
+void GainZeroEditor::refreshPresets()
+{
+    const float k = getKick();
+    for (auto* b : presetButtons)
+        b->setToggleState (std::abs (b->getButtonText().getFloatValue() - k) < 0.01f, juce::dontSendNotification);
+}
+
+void GainZeroEditor::resized()
+{
+    kickValueArea = { 24, 84, 170, 44 };
+
+    int x = 200;
+    for (auto* b : presetButtons)
+    {
+        b->setBounds (x, 90, 62, 32);
+        x += 68;
+    }
+
+    slider.setBounds (24, 132, 556, 22);
+
+    mapArea   = { 24, 168, 560, 400 };
+    mapPlot   = mapArea.withTrimmedTop (28).withTrimmedLeft (38).withTrimmedBottom (10).withTrimmedRight (6);
+    meterArea = { 596, 168, 62, 400 };
+    meterPlot = { meterArea.getX() + 16, mapPlot.getY(), 30, mapPlot.getHeight() };
+    listArea  = { 670, 168, 190, 400 };
+    readoutArea = { 670, 80, 190, 76 };
+}
+
+float GainZeroEditor::dbToY (float db) const
+{
+    const float t = juce::jlimit (0.0f, 1.0f, (db - dbTop) / (dbBottom - dbTop));
+    return (float) mapPlot.getY() + t * (float) mapPlot.getHeight();
+}
+
+void GainZeroEditor::timerCallback()
+{
+    const float p = proc.peakLinear.exchange (0.0f, std::memory_order_relaxed);
+    const float db = juce::Decibels::gainToDecibels (p, -100.0f);
+
+    const float prevShown = shownDb, prevHold = holdDb;
+    shownDb = std::max (db, shownDb - 1.2f);   // queda ~24 dB/s
+    holdDb  = std::max (holdDb, db);
+
+    if (! juce::exactlyEqual (shownDb, prevShown))
+    {
+        repaint (meterArea);
+        repaint (readoutArea);
+    }
+    else if (! juce::exactlyEqual (holdDb, prevHold))
+        repaint (readoutArea);
+
+    const float k = getKick();
+    if (! juce::exactlyEqual (k, lastKick))
+    {
+        lastKick = k;
+        refreshPresets();
+        repaint();
+    }
+}
+
+void GainZeroEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (readoutArea.contains (e.getPosition()) || meterArea.contains (e.getPosition()))
+    {
+        holdDb = shownDb = -100.0f;
+        repaint (readoutArea);
+        repaint (meterArea);
+    }
+}
+
+void GainZeroEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (cBg);
+
+    // Cabeçalho
+    g.setColour (cAccent);
+    g.fillRoundedRectangle (24.0f, 20.0f, 8.0f, 30.0f, 2.0f);
+    g.setColour (cText);
+    g.setFont (font (28.0f, true));
+    g.drawText ("GAINZERO", 42, 14, 260, 42, juce::Justification::centredLeft);
+    g.setColour (cMuted);
+    g.setFont (font (13.0f));
+    g.drawText (U8 ("TABELA DE MIX · PICO ALVO POR ELEMENTO"), 190, 24, 480, 24, juce::Justification::centredLeft);
+    g.drawText ("Nizzorhouxxy Beatz", getWidth() - 224, 24, 200, 24, juce::Justification::centredRight);
+
+    g.setColour (cLine);
+    g.drawHorizontalLine (64, 24.0f, (float) getWidth() - 24.0f);
+
+    // Kick
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+    g.drawText (U8 ("ONDE O TEU KICK ESTÁ A BATER? (PICO)"), 24, 68, 520, 16, juce::Justification::centredLeft);
+
+    g.setColour (cAccent);
+    {
+        const auto big = font (38.0f, true);
+        const auto txt = fmt (getKick());
+        const int w = textWidth (big, txt) + 4;
+        g.setFont (big);
+        g.drawText (txt, kickValueArea.withWidth (w), juce::Justification::centredLeft);
+        g.setColour (cMuted);
+        g.setFont (font (13.0f));
+        g.drawText ("dBFS", kickValueArea.getX() + w + 4, kickValueArea.getY(), 50, kickValueArea.getHeight(),
+                    juce::Justification::centredLeft);
+    }
+
+    drawMap (g);
+    drawMeter (g);
+    drawList (g);
+    drawReadout (g);
+}
+
+void GainZeroEditor::drawMap (juce::Graphics& g)
+{
+    g.setColour (cPanel);
+    g.fillRoundedRectangle (mapArea.toFloat(), 10.0f);
+
+    // Cabeçalhos das bandas
+    const float colW = (float) mapPlot.getWidth() / 3.0f;
+    const char* names[3] = { "GRAVE", "M\xc3\x89" "DIO", "AGUDO" };
+    const gz::Band bands[3] = { gz::Band::grave, gz::Band::medio, gz::Band::agudo };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        g.setColour (bandColour (bands[i]));
+        g.setFont (font (12.0f, true));
+        g.drawText (U8 (names[i]), juce::Rectangle<float> ((float) mapPlot.getX() + colW * (float) i, (float) mapArea.getY() + 6.0f, colW, 18.0f),
+                    juce::Justification::centred);
+    }
+
+    // Grelha de dB
+    g.setFont (font (10.0f));
+    for (int db = 0; db >= (int) dbBottom; db -= 6)
+    {
+        const float y = dbToY ((float) db);
+        g.setColour (cLine);
+        g.drawHorizontalLine ((int) y, (float) mapPlot.getX(), (float) mapPlot.getRight());
+        g.setColour (cMuted);
+        g.drawText (juce::String (db), mapArea.getX() + 2, (int) y - 7, 32, 14, juce::Justification::centredRight);
+    }
+
+    // Faixa do master (-6 a -3)
+    {
+        const float y1 = dbToY (gz::masterHigh), y2 = dbToY (gz::masterLow);
+        g.setColour (cAccent.withAlpha (0.12f));
+        g.fillRect ((float) mapPlot.getX(), y1, (float) mapPlot.getWidth(), y2 - y1);
+        g.setColour (cAccent.withAlpha (0.8f));
+        g.setFont (font (10.0f, true));
+        g.drawText (U8 ("MASTER -6 A -3"), mapPlot.getRight() - 112, (int) y1 + 1, 108, 14, juce::Justification::centredRight);
+    }
+
+    // Divisórias das colunas
+    g.setColour (cLine);
+    for (int i = 1; i < 3; ++i)
+        g.drawVerticalLine ((int) ((float) mapPlot.getX() + colW * (float) i), (float) mapPlot.getY(), (float) mapPlot.getBottom());
+
+    // Linha do kick
+    const float k = getKick();
+    {
+        const float y = dbToY (k);
+        g.setColour (cAccent);
+        const float dashes[] = { 6.0f, 4.0f };
+        g.drawDashedLine (juce::Line<float> ((float) mapPlot.getX(), y, (float) mapPlot.getRight(), y), dashes, 2, 1.5f);
+        g.setFont (font (10.0f, true));
+        g.drawText ("KICK " + fmt (k), mapPlot.getRight() - 94, (int) y - 16, 90, 14, juce::Justification::centredRight);
+    }
+
+    // Blocos dos elementos, evitando sobreposição dentro de cada coluna
+    constexpr float chipH = 24.0f;
+    for (int c = 0; c < 3; ++c)
+    {
+        struct Item { int idx; float target; };
+        std::vector<Item> items;
+        for (int i = 0; i < gz::numElements; ++i)
+            if (gz::elements[i].band == bands[c])
+                items.push_back ({ i, k + gz::elements[i].offsetDb });
+
+        std::sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.target > b.target; });
+
+        float last = (float) mapPlot.getY() - chipH - 2.0f;
+        for (auto& it : items)
+        {
+            float top = std::max (dbToY (it.target) - chipH * 0.5f, last + chipH + 2.0f);
+            top = std::min (top, (float) mapPlot.getBottom() - chipH);
+            last = top;
+
+            const auto r = juce::Rectangle<float> ((float) mapPlot.getX() + colW * (float) c + 4.0f, top, colW - 8.0f, chipH);
+            g.setColour (bandColour (bands[c]));
+            g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.85f));
+            g.setFont (font (12.0f, true));
+            g.drawText (U8 (gz::elements[it.idx].shortName), r.reduced (7.0f, 0.0f), juce::Justification::centredLeft);
+            g.drawText (fmt (it.target), r.reduced (7.0f, 0.0f), juce::Justification::centredRight);
+        }
+    }
+}
+
+void GainZeroEditor::drawMeter (juce::Graphics& g)
+{
+    g.setColour (cPanel);
+    g.fillRoundedRectangle (meterArea.toFloat(), 10.0f);
+
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+    g.drawText ("PICO", meterArea.getX(), meterArea.getY() + 6, meterArea.getWidth(), 18, juce::Justification::centred);
+
+    const auto track = meterPlot.toFloat();
+    g.setColour (cLine);
+    g.fillRoundedRectangle (track, 4.0f);
+
+    // Faixa do master
+    {
+        const float y1 = dbToY (gz::masterHigh), y2 = dbToY (gz::masterLow);
+        g.setColour (cAccent.withAlpha (0.18f));
+        g.fillRect (track.getX(), y1, track.getWidth(), y2 - y1);
+    }
+
+    if (shownDb > dbBottom)
+    {
+        const float y = dbToY (std::min (shownDb, 0.0f));
+        const float k = getKick();
+        const bool nearKick = std::abs (shownDb - k) <= gz::toleranceDb;
+        g.setColour (shownDb > -0.1f ? juce::Colours::red : (nearKick ? cAccent : cText.withAlpha (0.85f)));
+        g.fillRoundedRectangle (track.getX(), y, track.getWidth(), track.getBottom() - y, 4.0f);
+    }
+
+    if (holdDb > dbBottom)
+    {
+        const float y = dbToY (std::min (holdDb, 0.0f));
+        g.setColour (cAccent);
+        g.fillRect (track.getX() - 4.0f, y - 1.0f, track.getWidth() + 8.0f, 2.0f);
+    }
+
+    // Marca do alvo do kick
+    {
+        const float y = dbToY (getKick());
+        g.setColour (cAccent);
+        g.drawHorizontalLine ((int) y, (float) meterArea.getX() + 4.0f, track.getX());
+        g.drawHorizontalLine ((int) y, track.getRight(), (float) meterArea.getRight() - 4.0f);
+    }
+}
+
+void GainZeroEditor::drawList (juce::Graphics& g)
+{
+    g.setColour (cPanel);
+    g.fillRoundedRectangle (listArea.toFloat(), 10.0f);
+
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+    g.drawText (U8 ("ONDE CADA UM DEVE BATER"), listArea.getX() + 12, listArea.getY() + 6, listArea.getWidth() - 24, 18,
+                juce::Justification::centredLeft);
+
+    const float k = getKick();
+    const int rowH = 34;
+    int y = listArea.getY() + 32;
+
+    for (int i = 0; i < gz::numElements; ++i)
+    {
+        const auto& e = gz::elements[i];
+        const float t = k + e.offsetDb;
+
+        g.setColour (bandColour (e.band));
+        g.fillEllipse ((float) listArea.getX() + 12.0f, (float) y + 12.0f, 8.0f, 8.0f);
+
+        g.setColour (cText);
+        g.setFont (font (13.0f));
+        g.drawText (U8 (e.name), listArea.getX() + 28, y, listArea.getWidth() - 90, 20, juce::Justification::centredLeft);
+
+        g.setFont (font (13.0f, true));
+        g.drawText (fmt (t), listArea.getRight() - 56, y, 44, 20, juce::Justification::centredRight);
+
+        g.setColour (cMuted);
+        g.setFont (font (10.0f));
+        g.drawText (fmt (t - gz::toleranceDb) + " a " + fmt (t + gz::toleranceDb),
+                    listArea.getX() + 28, y + 15, listArea.getWidth() - 40, 14, juce::Justification::centredLeft);
+
+        y += rowH;
+        if (i < gz::numElements - 1)
+        {
+            g.setColour (cLine);
+            g.drawHorizontalLine (y - 2, (float) listArea.getX() + 12.0f, (float) listArea.getRight() - 12.0f);
+        }
+    }
+}
+
+void GainZeroEditor::drawReadout (juce::Graphics& g)
+{
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+    g.drawText (U8 ("PICO ATUAL · clica para repor"), readoutArea.getX(), readoutArea.getY() - 12, readoutArea.getWidth(), 16,
+                juce::Justification::centredLeft);
+
+    const float k = getKick();
+    const bool has = holdDb > dbBottom;
+    const bool nearKick = has && std::abs (holdDb - k) <= gz::toleranceDb;
+
+    g.setColour (! has ? cMuted : (holdDb > -0.1f ? juce::Colours::red : (nearKick ? cAccent : cText)));
+    const auto big = font (34.0f, true);
+    const auto txt = has ? fmt (holdDb) : juce::String ("--");
+    const int w = textWidth (big, txt) + 4;
+    g.setFont (big);
+    g.drawText (txt, readoutArea.getX(), readoutArea.getY() + 6, w, 44, juce::Justification::centredLeft);
+
+    g.setColour (cMuted);
+    g.setFont (font (13.0f));
+    g.drawText ("dBFS", readoutArea.getX() + w + 4, readoutArea.getY() + 6, 50, 44, juce::Justification::centredLeft);
+
+    g.setFont (font (11.0f));
+    g.drawText (has ? (nearKick ? U8 ("no alvo do kick") : U8 ("fora do alvo do kick")) : U8 ("a aguardar sinal"),
+                readoutArea.getX(), readoutArea.getY() + 50, readoutArea.getWidth(), 16, juce::Justification::centredLeft);
+}
