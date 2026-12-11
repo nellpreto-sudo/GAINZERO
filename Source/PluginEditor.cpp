@@ -17,7 +17,7 @@ namespace
     const juce::Colour cAgudo   { 0xff35c5f0 };
 
     constexpr float dbTop = 0.0f, dbBottom = -36.0f;
-    constexpr int W = 880, H = 590;
+    constexpr int W = GainZeroPanel::baseW, H = GainZeroPanel::baseH;
 
     juce::String U8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
@@ -47,11 +47,10 @@ namespace
     }
 }
 
-GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
-    : AudioProcessorEditor (&p), proc (p)
+GainZeroPanel::GainZeroPanel (GainZeroProcessor& p)
+    : proc (p)
 {
     setSize (W, H);
-    setResizable (false, false);
 
     slider.setSliderStyle (juce::Slider::LinearHorizontal);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -76,17 +75,17 @@ GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
     startTimerHz (20);
 }
 
-GainZeroEditor::~GainZeroEditor()
+GainZeroPanel::~GainZeroPanel()
 {
     stopTimer();
 }
 
-float GainZeroEditor::getKick() const
+float GainZeroPanel::getKick() const
 {
     return proc.apvts.getRawParameterValue ("kick")->load();
 }
 
-void GainZeroEditor::setKick (float db)
+void GainZeroPanel::setKick (float db)
 {
     if (auto* p = proc.apvts.getParameter ("kick"))
     {
@@ -96,13 +95,13 @@ void GainZeroEditor::setKick (float db)
     }
 }
 
-int GainZeroEditor::getSel() const
+int GainZeroPanel::getSel() const
 {
     return juce::jlimit (0, gz::numElements - 1,
                          juce::roundToInt (proc.apvts.getRawParameterValue ("sel")->load()));
 }
 
-void GainZeroEditor::setSel (int i)
+void GainZeroPanel::setSel (int i)
 {
     if (auto* p = proc.apvts.getParameter ("sel"))
     {
@@ -112,24 +111,24 @@ void GainZeroEditor::setSel (int i)
     }
 }
 
-float GainZeroEditor::getSelTarget() const
+float GainZeroPanel::getSelTarget() const
 {
     return getKick() + getOffset (getSel());
 }
 
-float GainZeroEditor::getOffset (int i) const
+float GainZeroPanel::getOffset (int i) const
 {
     return gz::elements[juce::jlimit (0, gz::numElements - 1, i)].offsetDb;
 }
 
-void GainZeroEditor::refreshPresets()
+void GainZeroPanel::refreshPresets()
 {
     const float k = getKick();
     for (auto* b : presetButtons)
         b->setToggleState (std::abs (b->getButtonText().getFloatValue() - k) < 0.01f, juce::dontSendNotification);
 }
 
-void GainZeroEditor::resized()
+void GainZeroPanel::resized()
 {
     kickValueArea = { 24, 84, 170, 44 };
 
@@ -150,13 +149,13 @@ void GainZeroEditor::resized()
     readoutArea = { 670, 80, 190, 76 };
 }
 
-float GainZeroEditor::dbToY (float db) const
+float GainZeroPanel::dbToY (float db) const
 {
     const float t = juce::jlimit (0.0f, 1.0f, (db - dbTop) / (dbBottom - dbTop));
     return (float) mapPlot.getY() + t * (float) mapPlot.getHeight();
 }
 
-void GainZeroEditor::timerCallback()
+void GainZeroPanel::timerCallback()
 {
     const float p = proc.peakLinear.exchange (0.0f, std::memory_order_relaxed);
     const float db = juce::Decibels::gainToDecibels (p, -100.0f);
@@ -196,7 +195,7 @@ void GainZeroEditor::timerCallback()
     }
 }
 
-void GainZeroEditor::mouseDown (const juce::MouseEvent& e)
+void GainZeroPanel::mouseDown (const juce::MouseEvent& e)
 {
     // Clicar num elemento da lista escolhe o que este medidor mede
     if (listArea.contains (e.getPosition()))
@@ -215,7 +214,7 @@ void GainZeroEditor::mouseDown (const juce::MouseEvent& e)
     }
 }
 
-void GainZeroEditor::paint (juce::Graphics& g)
+void GainZeroPanel::paint (juce::Graphics& g)
 {
     g.fillAll (cBg);
 
@@ -257,7 +256,7 @@ void GainZeroEditor::paint (juce::Graphics& g)
     drawReadout (g);
 }
 
-void GainZeroEditor::drawMap (juce::Graphics& g)
+void GainZeroPanel::drawMap (juce::Graphics& g)
 {
     g.setColour (cPanel);
     g.fillRoundedRectangle (mapArea.toFloat(), 10.0f);
@@ -331,7 +330,7 @@ void GainZeroEditor::drawMap (juce::Graphics& g)
     }
 }
 
-void GainZeroEditor::drawMeter (juce::Graphics& g)
+void GainZeroPanel::drawMeter (juce::Graphics& g)
 {
     g.setColour (cPanel);
     g.fillRoundedRectangle (meterArea.toFloat(), 10.0f);
@@ -375,7 +374,7 @@ void GainZeroEditor::drawMeter (juce::Graphics& g)
     }
 }
 
-void GainZeroEditor::drawList (juce::Graphics& g)
+void GainZeroPanel::drawList (juce::Graphics& g)
 {
     g.setColour (cPanel);
     g.fillRoundedRectangle (listArea.toFloat(), 10.0f);
@@ -431,7 +430,7 @@ void GainZeroEditor::drawList (juce::Graphics& g)
                       listArea.getWidth() - 24, 26, juce::Justification::centredLeft, 2);
 }
 
-void GainZeroEditor::drawReadout (juce::Graphics& g)
+void GainZeroPanel::drawReadout (juce::Graphics& g)
 {
 
     g.setColour (cMuted);
@@ -459,4 +458,36 @@ void GainZeroEditor::drawReadout (juce::Graphics& g)
                                 : U8 ("fora do alvo · ") + who + " " + fmt (getSelTarget()))
                     : U8 ("a aguardar sinal · ") + who,
                 readoutArea.getX(), readoutArea.getY() + 50, readoutArea.getWidth(), 16, juce::Justification::centredLeft);
+}
+
+// ---------------------------------------------------------------------------
+// Janela redimensionável: o painel (880x590) é escalado por transformação,
+// por isso o tamanho muda sem refazer o layout e sem custo no áudio.
+GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
+    : AudioProcessorEditor (&p), proc (p), panel (p)
+{
+    // Tamanho guardado no projeto (lido ANTES de mexer nos limites, porque
+    // os limites provocam um resized() com o tamanho mínimo); por defeito 80%
+    const int w = juce::jlimit (440, 1320, (int) proc.apvts.state.getProperty ("uiWidth", 704));
+
+    addAndMakeVisible (panel);
+
+    setResizeLimits (440, 295, 1320, 885);
+    getConstrainer()->setFixedAspectRatio ((double) GainZeroPanel::baseW / (double) GainZeroPanel::baseH);
+    setResizable (true, true);
+
+    setSize (w, juce::roundToInt ((float) w * (float) GainZeroPanel::baseH / (float) GainZeroPanel::baseW));
+    ready = true;
+}
+
+void GainZeroEditor::resized()
+{
+    const float scale = (float) getWidth() / (float) GainZeroPanel::baseW;
+
+    panel.setTransform ({});
+    panel.setBounds (0, 0, GainZeroPanel::baseW, GainZeroPanel::baseH);
+    panel.setTransform (juce::AffineTransform::scale (scale));
+
+    if (ready)
+        proc.apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
 }

@@ -6,6 +6,7 @@ Escolhes onde o pico do teu kick está a bater e o GainZero calcula onde cada el
 
 - **Zero processamento:** o áudio passa intacto. O plugin só mede o pico, por isso gasta quase nada de CPU.
 - **Medidor de pico:** põe o GainZero no canal que estás a ajustar e vê o pico em tempo real, com retenção do máximo (clica para repor).
+- **Janela redimensionável:** arrasta o canto inferior direito; tudo escala em proporção e o tamanho fica guardado no projeto (abre a 80% por defeito).
 - **Leve:** desenho por software, sem GPU, e runtime estático (não precisa do Visual C++ Redistributable).
 
 ## Como usar
