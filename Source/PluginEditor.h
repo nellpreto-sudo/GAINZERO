@@ -19,6 +19,10 @@ private:
 
     float getKick() const;
     void setKick (float db);
+    int getSel() const;
+    void setSel (int i);
+    float getSelTarget() const;   // pico alvo do elemento selecionado
+    float getOffset (int i) const;
     void refreshPresets();
 
     float dbToY (float db) const;
@@ -38,6 +42,7 @@ private:
     float shownDb = -100.0f;   // medidor com queda suave
     float holdDb  = -100.0f;   // pico máximo (clique para repor)
     float lastKick = 1000.0f;
+    int lastSel = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GainZeroEditor)
 };

@@ -2,7 +2,7 @@
 
 Plugin **VST3** de pré-mix para **Windows** (feito para o Studio One / Fender Studio Pro).
 
-Escolhes onde o pico do teu kick está a bater e o GainZero mostra onde cada elemento da faixa deve bater, num mapa de frequência x volume (grave, médio, agudo) e numa lista com a faixa de ±1,5 dB. A faixa do master (-6 a -3 dBFS) fica marcada.
+Escolhes onde o pico do teu kick está a bater e o GainZero calcula onde cada elemento da faixa deve bater (lista à direita, faixa de ±1,5 dB). Clicas num elemento da lista (snare, voz, hi-hat...) e o medidor de pico passa a medir contra o alvo dele; o gráfico mostra só esse elemento, na sua banda (grave, médio, agudo). A faixa do master (-6 a -3 dBFS) fica marcada.
 
 - **Zero processamento:** o áudio passa intacto. O plugin só mede o pico, por isso gasta quase nada de CPU.
 - **Medidor de pico:** põe o GainZero no canal que estás a ajustar e vê o pico em tempo real, com retenção do máximo (clica para repor).
@@ -10,9 +10,9 @@ Escolhes onde o pico do teu kick está a bater e o GainZero mostra onde cada ele
 
 ## Como usar
 
-1. Põe o GainZero em cada canal (ou no master) e escolhe o pico do kick (botões ou slider).
-2. Solta o kick sozinho e ajusta o fader até o pico bater no valor escolhido.
-3. Sobe os outros elementos um por um, cada um perto do alvo indicado. O ouvido decide o ajuste fino.
+1. Escolhe o pico do kick (botões ou slider). Os alvos dos outros elementos acompanham.
+2. Põe uma instância do GainZero em cada canal e, em cada uma, clica no elemento que o canal representa (a escolha fica guardada no projeto).
+3. Toca o canal e ajusta o fader até o pico ficar verde (dentro do alvo). O ouvido decide o ajuste fino.
 4. Com tudo a tocar, o master deve ficar entre -6 e -3 dBFS. Se passar, baixa tudo junto.
 
 Os offsets são referências típicas de pré-mix de trap (ficheiro `Source/MixData.h`) e podem ser editados lá.

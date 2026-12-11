@@ -20,6 +20,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout GainZeroProcessor::createLay
         juce::NormalisableRange<float> (gz::kickMin, gz::kickMax, 0.5f),
         gz::kickDefault));
 
+    // Elemento que esta instância mede (cada canal escolhe o seu)
+    juce::StringArray names;
+    for (int i = 0; i < gz::numElements; ++i)
+        names.add (juce::String (juce::CharPointer_UTF8 (gz::elements[i].name)));
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "sel", 1 }, "Elemento medido", names, 0));
+
     return layout;
 }
 

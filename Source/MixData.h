@@ -31,6 +31,7 @@ namespace gz
     inline constexpr int numElements = (int) (sizeof (elements) / sizeof (elements[0]));
 
     inline constexpr float kickMin = -18.0f, kickMax = -4.0f, kickDefault = -10.0f;
-    inline constexpr float toleranceDb = 1.5f;       // faixa +- em volta do alvo
+    inline constexpr float offsetMin = -30.0f, offsetMax = 6.0f;
+    inline constexpr float toleranceDb = 1.5f;      // faixa +- em volta do alvo
     inline constexpr float masterHigh = -3.0f, masterLow = -6.0f;
 }
