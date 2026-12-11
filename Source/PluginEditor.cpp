@@ -96,6 +96,32 @@ void GainZeroEditor::setKick (float db)
     }
 }
 
+int GainZeroEditor::getSel() const
+{
+    return juce::jlimit (0, gz::numElements - 1,
+                         juce::roundToInt (proc.apvts.getRawParameterValue ("sel")->load()));
+}
+
+void GainZeroEditor::setSel (int i)
+{
+    if (auto* p = proc.apvts.getParameter ("sel"))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, gz::numElements - 1, i)));
+        p->endChangeGesture();
+    }
+}
+
+float GainZeroEditor::getSelTarget() const
+{
+    return getKick() + getOffset (getSel());
+}
+
+float GainZeroEditor::getOffset (int i) const
+{
+    return gz::elements[juce::jlimit (0, gz::numElements - 1, i)].offsetDb;
+}
+
 void GainZeroEditor::refreshPresets()
 {
     const float k = getKick();
@@ -148,16 +174,39 @@ void GainZeroEditor::timerCallback()
         repaint (readoutArea);
 
     const float k = getKick();
+    bool changed = false;
+
+    if (getSel() != lastSel)
+    {
+        lastSel = getSel();
+        holdDb = shownDb = -100.0f;   // novo elemento: recomeça a medição
+        changed = true;
+    }
+
     if (! juce::exactlyEqual (k, lastKick))
     {
         lastKick = k;
         refreshPresets();
+        changed = true;
+    }
+
+    if (changed)
+    {
         repaint();
     }
 }
 
 void GainZeroEditor::mouseDown (const juce::MouseEvent& e)
 {
+    // Clicar num elemento da lista escolhe o que este medidor mede
+    if (listArea.contains (e.getPosition()))
+    {
+        const int row = (e.y - (listArea.getY() + 32)) / 34;
+        if (e.y >= listArea.getY() + 32 && row >= 0 && row < gz::numElements)
+            setSel (row);
+        return;
+    }
+
     if (readoutArea.contains (e.getPosition()) || meterArea.contains (e.getPosition()))
     {
         holdDb = shownDb = -100.0f;
@@ -255,41 +304,30 @@ void GainZeroEditor::drawMap (juce::Graphics& g)
     // Linha do kick
     const float k = getKick();
     {
-        const float y = dbToY (k);
+        // A linha tracejada marca o alvo do elemento que este medidor está a medir
+        const float target = getSelTarget();
+        const float y = dbToY (target);
         g.setColour (cAccent);
         const float dashes[] = { 6.0f, 4.0f };
         g.drawDashedLine (juce::Line<float> ((float) mapPlot.getX(), y, (float) mapPlot.getRight(), y), dashes, 2, 1.5f);
-        g.setFont (font (10.0f, true));
-        g.drawText ("KICK " + fmt (k), mapPlot.getRight() - 94, (int) y - 16, 90, 14, juce::Justification::centredRight);
     }
 
-    // Blocos dos elementos, evitando sobreposição dentro de cada coluna
-    constexpr float chipH = 24.0f;
-    for (int c = 0; c < 3; ++c)
+    // Só o elemento selecionado aparece no gráfico, na sua banda de frequência
     {
-        struct Item { int idx; float target; };
-        std::vector<Item> items;
-        for (int i = 0; i < gz::numElements; ++i)
-            if (gz::elements[i].band == bands[c])
-                items.push_back ({ i, k + gz::elements[i].offsetDb });
+        constexpr float chipH = 26.0f;
+        const int sel = getSel();
+        const auto& e = gz::elements[sel];
+        const int c = e.band == gz::Band::grave ? 0 : e.band == gz::Band::medio ? 1 : 2;
+        const float top = juce::jlimit ((float) mapPlot.getY(), (float) mapPlot.getBottom() - chipH,
+                                        dbToY (getSelTarget()) - chipH * 0.5f);
 
-        std::sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.target > b.target; });
-
-        float last = (float) mapPlot.getY() - chipH - 2.0f;
-        for (auto& it : items)
-        {
-            float top = std::max (dbToY (it.target) - chipH * 0.5f, last + chipH + 2.0f);
-            top = std::min (top, (float) mapPlot.getBottom() - chipH);
-            last = top;
-
-            const auto r = juce::Rectangle<float> ((float) mapPlot.getX() + colW * (float) c + 4.0f, top, colW - 8.0f, chipH);
-            g.setColour (bandColour (bands[c]));
-            g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.85f));
-            g.setFont (font (12.0f, true));
-            g.drawText (U8 (gz::elements[it.idx].shortName), r.reduced (7.0f, 0.0f), juce::Justification::centredLeft);
-            g.drawText (fmt (it.target), r.reduced (7.0f, 0.0f), juce::Justification::centredRight);
-        }
+        const auto r = juce::Rectangle<float> ((float) mapPlot.getX() + colW * (float) c + 4.0f, top, colW - 8.0f, chipH);
+        g.setColour (bandColour (e.band));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.85f));
+        g.setFont (font (13.0f, true));
+        g.drawText (U8 (e.shortName), r.reduced (8.0f, 0.0f), juce::Justification::centredLeft);
+        g.drawText (fmt (getSelTarget()), r.reduced (8.0f, 0.0f), juce::Justification::centredRight);
     }
 }
 
@@ -316,9 +354,8 @@ void GainZeroEditor::drawMeter (juce::Graphics& g)
     if (shownDb > dbBottom)
     {
         const float y = dbToY (std::min (shownDb, 0.0f));
-        const float k = getKick();
-        const bool nearKick = std::abs (shownDb - k) <= gz::toleranceDb;
-        g.setColour (shownDb > -0.1f ? juce::Colours::red : (nearKick ? cAccent : cText.withAlpha (0.85f)));
+        const bool nearTarget = std::abs (shownDb - getSelTarget()) <= gz::toleranceDb;
+        g.setColour (shownDb > -0.1f ? juce::Colours::red : (nearTarget ? cAccent : cText.withAlpha (0.85f)));
         g.fillRoundedRectangle (track.getX(), y, track.getWidth(), track.getBottom() - y, 4.0f);
     }
 
@@ -329,9 +366,9 @@ void GainZeroEditor::drawMeter (juce::Graphics& g)
         g.fillRect (track.getX() - 4.0f, y - 1.0f, track.getWidth() + 8.0f, 2.0f);
     }
 
-    // Marca do alvo do kick
+    // Marca do alvo do elemento selecionado
     {
-        const float y = dbToY (getKick());
+        const float y = dbToY (getSelTarget());
         g.setColour (cAccent);
         g.drawHorizontalLine ((int) y, (float) meterArea.getX() + 4.0f, track.getX());
         g.drawHorizontalLine ((int) y, track.getRight(), (float) meterArea.getRight() - 4.0f);
@@ -355,7 +392,15 @@ void GainZeroEditor::drawList (juce::Graphics& g)
     for (int i = 0; i < gz::numElements; ++i)
     {
         const auto& e = gz::elements[i];
-        const float t = k + e.offsetDb;
+        const float t = k + getOffset (i);
+
+        if (i == getSel())
+        {
+            g.setColour (cAccent.withAlpha (0.12f));
+            g.fillRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 32.0f, 6.0f);
+            g.setColour (cAccent.withAlpha (0.7f));
+            g.drawRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 32.0f, 6.0f, 1.0f);
+        }
 
         g.setColour (bandColour (e.band));
         g.fillEllipse ((float) listArea.getX() + 12.0f, (float) y + 12.0f, 8.0f, 8.0f);
@@ -379,18 +424,24 @@ void GainZeroEditor::drawList (juce::Graphics& g)
             g.drawHorizontalLine (y - 2, (float) listArea.getX() + 12.0f, (float) listArea.getRight() - 12.0f);
         }
     }
+
+    g.setColour (cMuted);
+    g.setFont (font (10.0f));
+    g.drawFittedText (U8 ("Clica num elemento para o medir."), listArea.getX() + 12, listArea.getBottom() - 30,
+                      listArea.getWidth() - 24, 26, juce::Justification::centredLeft, 2);
 }
 
 void GainZeroEditor::drawReadout (juce::Graphics& g)
 {
+
     g.setColour (cMuted);
     g.setFont (font (12.0f, true));
-    g.drawText (U8 ("PICO ATUAL · clica para repor"), readoutArea.getX(), readoutArea.getY() - 12, readoutArea.getWidth(), 16,
+    g.drawText (U8 ("PICO · clica para repor"), readoutArea.getX(), readoutArea.getY() - 12, readoutArea.getWidth(), 16,
                 juce::Justification::centredLeft);
 
-    const float k = getKick();
     const bool has = holdDb > dbBottom;
-    const bool nearKick = has && std::abs (holdDb - k) <= gz::toleranceDb;
+    const bool nearKick = has && std::abs (holdDb - getSelTarget()) <= gz::toleranceDb;
+    const juce::String who = U8 (gz::elements[getSel()].shortName);
 
     g.setColour (! has ? cMuted : (holdDb > -0.1f ? juce::Colours::red : (nearKick ? cAccent : cText)));
     const auto big = font (34.0f, true);
@@ -404,6 +455,8 @@ void GainZeroEditor::drawReadout (juce::Graphics& g)
     g.drawText ("dBFS", readoutArea.getX() + w + 4, readoutArea.getY() + 6, 50, 44, juce::Justification::centredLeft);
 
     g.setFont (font (11.0f));
-    g.drawText (has ? (nearKick ? U8 ("no alvo do kick") : U8 ("fora do alvo do kick")) : U8 ("a aguardar sinal"),
+    g.drawText (has ? (nearKick ? U8 ("no alvo · ") + who + " " + fmt (getSelTarget())
+                                : U8 ("fora do alvo · ") + who + " " + fmt (getSelTarget()))
+                    : U8 ("a aguardar sinal · ") + who,
                 readoutArea.getX(), readoutArea.getY() + 50, readoutArea.getWidth(), 16, juce::Justification::centredLeft);
 }
