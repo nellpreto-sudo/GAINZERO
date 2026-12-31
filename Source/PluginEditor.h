@@ -8,7 +8,7 @@ class GainZeroPanel final : public juce::Component,
                             private juce::Timer
 {
 public:
-    static constexpr int baseW = 880, baseH = 670;
+    static constexpr int baseW = 880, baseH = 698;
 
     explicit GainZeroPanel (GainZeroProcessor&);
     ~GainZeroPanel() override;

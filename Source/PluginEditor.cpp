@@ -141,11 +141,11 @@ void GainZeroPanel::resized()
 
     slider.setBounds (24, 132, 556, 22);
 
-    mapArea   = { 24, 168, 560, 482 };
+    mapArea   = { 24, 168, 560, 510 };
     mapPlot   = mapArea.withTrimmedTop (28).withTrimmedLeft (38).withTrimmedBottom (10).withTrimmedRight (6);
-    meterArea = { 596, 168, 62, 482 };
+    meterArea = { 596, 168, 62, 510 };
     meterPlot = { meterArea.getX() + 16, mapPlot.getY(), 30, mapPlot.getHeight() };
-    listArea  = { 670, 168, 190, 482 };
+    listArea  = { 670, 168, 190, 510 };
     readoutArea = { 670, 80, 190, 76 };
 }
 
@@ -200,7 +200,7 @@ void GainZeroPanel::mouseDown (const juce::MouseEvent& e)
     // Clicar num elemento da lista escolhe o que este medidor mede
     if (listArea.contains (e.getPosition()))
     {
-        const int row = (e.y - (listArea.getY() + 30)) / 30;
+        const int row = (e.y - (listArea.getY() + 30)) / 28;
         if (e.y >= listArea.getY() + 30 && row >= 0 && row < gz::numElements)
             setSel (row);
         return;
@@ -385,7 +385,7 @@ void GainZeroPanel::drawList (juce::Graphics& g)
                 juce::Justification::centredLeft);
 
     const float k = getKick();
-    const int rowH = 30;
+    const int rowH = 28;
     int y = listArea.getY() + 30;
 
     for (int i = 0; i < gz::numElements; ++i)
@@ -396,13 +396,13 @@ void GainZeroPanel::drawList (juce::Graphics& g)
         if (i == getSel())
         {
             g.setColour (cAccent.withAlpha (0.12f));
-            g.fillRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 28.0f, 6.0f);
+            g.fillRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 26.0f, 6.0f);
             g.setColour (cAccent.withAlpha (0.7f));
-            g.drawRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 28.0f, 6.0f, 1.0f);
+            g.drawRoundedRectangle ((float) listArea.getX() + 5.0f, (float) y - 1.0f, (float) listArea.getWidth() - 10.0f, 26.0f, 6.0f, 1.0f);
         }
 
         g.setColour (bandColour (e.band));
-        g.fillEllipse ((float) listArea.getX() + 12.0f, (float) y + 10.0f, 8.0f, 8.0f);
+        g.fillEllipse ((float) listArea.getX() + 12.0f, (float) y + 9.0f, 8.0f, 8.0f);
 
         g.setColour (cText);
         g.setFont (font (13.0f));
@@ -472,7 +472,7 @@ GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
 
     addAndMakeVisible (panel);
 
-    setResizeLimits (440, 335, 1320, 1005);
+    setResizeLimits (440, 349, 1320, 1047);
     getConstrainer()->setFixedAspectRatio ((double) GainZeroPanel::baseW / (double) GainZeroPanel::baseH);
     setResizable (true, true);
 

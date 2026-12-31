@@ -25,9 +25,11 @@ namespace gz
         { "Ad-libs / Dobras",      "Ad-libs",Band::medio,  -8.0f },
         { "Melodia / Keys",        "Keys",   Band::medio, -10.0f },
         { "Vocal chops",          "Chops",  Band::medio, -11.0f },
+        { "Congas",                "Congas", Band::medio, -12.0f },
         { "Hi-hat",                "Hat",    Band::agudo, -12.0f },
         { "Open hat",              "Open",   Band::agudo, -13.0f },
         { "Perc / Shaker",        "Perc",   Band::agudo, -14.0f },
+        { "Dikanza",               "Dikanza",Band::agudo, -15.0f },
         { "Pads / FX",             "Pads",   Band::agudo, -16.0f },
         { "Riser / Impact",      "Riser",  Band::agudo, -17.0f },
     };
