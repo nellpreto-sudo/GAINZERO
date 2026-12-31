@@ -16,16 +16,20 @@ namespace gz
 
     inline constexpr Element elements[] =
     {
-        { "Kick",             "Kick",    Band::grave,   0.0f },
-        { "808 / Sub",        "808",     Band::grave,  -1.0f },
-        { "Voz principal",    "Voz",     Band::medio,  -2.0f },
-        { "Snare / Clap",     "Snare",   Band::medio,  -4.0f },
-        { "Backing vocals",   "Backs",   Band::medio,  -9.0f },
-        { "Ad-libs / Dobras", "Ad-libs", Band::medio,  -8.0f },
-        { "Melodia / Keys",   "Keys",    Band::medio, -10.0f },
-        { "Hi-hat",           "Hat",     Band::agudo, -12.0f },
-        { "Open hat / Perc",  "Open",    Band::agudo, -13.0f },
-        { "Pads / FX",        "Pads",    Band::agudo, -16.0f },
+        { "Kick",                  "Kick",   Band::grave,   0.0f },
+        { "808 / Sub",             "808",    Band::grave,  -1.0f },
+        { "Voz principal",         "Voz",    Band::medio,  -2.0f },
+        { "Baixo / Guitarra",      "Baixo",  Band::grave,  -3.0f },
+        { "Snare / Clap",          "Snare",  Band::medio,  -4.0f },
+        { "Backing vocals",        "Backs",  Band::medio,  -9.0f },
+        { "Ad-libs / Dobras",      "Ad-libs",Band::medio,  -8.0f },
+        { "Melodia / Keys",        "Keys",   Band::medio, -10.0f },
+        { "Vocal chops",          "Chops",  Band::medio, -11.0f },
+        { "Hi-hat",                "Hat",    Band::agudo, -12.0f },
+        { "Open hat",              "Open",   Band::agudo, -13.0f },
+        { "Perc / Shaker",        "Perc",   Band::agudo, -14.0f },
+        { "Pads / FX",             "Pads",   Band::agudo, -16.0f },
+        { "Riser / Impact",      "Riser",  Band::agudo, -17.0f },
     };
 
     inline constexpr int numElements = (int) (sizeof (elements) / sizeof (elements[0]));
