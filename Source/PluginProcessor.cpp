@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "MixData.h"
+#include <cmath>
 
 GainZeroProcessor::GainZeroProcessor()
     : AudioProcessor (BusesProperties()
@@ -28,7 +29,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout GainZeroProcessor::createLay
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "sel", 1 }, "Elemento medido", names, 0));
 
+    // Calibração do VU: 0 VU = -24, -18 ou -14 dBFS (RMS)
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "vuref", 1 }, "VU calibração (dBFS)",
+        juce::StringArray { "-24", "-18", "-14" }, 1));
+
     return layout;
+}
+
+void GainZeroProcessor::prepareToPlay (double newSampleRate, int)
+{
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    vuState = 0.0f;
+    vuLinear.store (0.0f, std::memory_order_relaxed);
 }
 
 bool GainZeroProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -51,6 +64,27 @@ void GainZeroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         m = juce::jmax (m, buffer.getMagnitude (ch, 0, n));
+
+    // VU: potência média (RMS) de todos os canais, integrada com uma constante
+    // de tempo de 65 ms (= 99% em 300 ms, a balística clássica do VU). Sem alocações.
+    const int numCh = buffer.getNumChannels();
+    if (n > 0 && numCh > 0)
+    {
+        float ms = 0.0f;
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            const float r = buffer.getRMSLevel (ch, 0, n);
+            ms += r * r;
+        }
+        ms /= (float) numCh;
+
+        const float a = std::exp (-(float) n / (float) (sampleRate * 0.065));
+        vuState = a * vuState + (1.0f - a) * ms;
+        if (vuState < 1.0e-12f)
+            vuState = 0.0f;
+
+        vuLinear.store (std::sqrt (vuState), std::memory_order_relaxed);
+    }
 
     float cur = peakLinear.load (std::memory_order_relaxed);
     while (m > cur && ! peakLinear.compare_exchange_weak (cur, m, std::memory_order_relaxed)) {}

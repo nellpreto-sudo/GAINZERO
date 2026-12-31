@@ -15,6 +15,9 @@ namespace
     const juce::Colour cGrave   { 0xffff5c8a };
     const juce::Colour cMedio   { 0xfff5b83d };
     const juce::Colour cAgudo   { 0xff35c5f0 };
+    const juce::Colour cRed     { 0xffff4a4a };
+    const juce::Colour cOrange  { 0xffff8a1f };
+    constexpr int vuRefs[3] = { -24, -18, -14 };
 
     constexpr float dbTop = 0.0f, dbBottom = -36.0f;
     constexpr int W = GainZeroPanel::baseW, H = GainZeroPanel::baseH;
@@ -72,6 +75,10 @@ GainZeroPanel::GainZeroPanel (GainZeroProcessor& p)
         addAndMakeVisible (b);
     }
 
+    // O resized() de setSize() correu antes de os botões existirem
+    resized();
+    refreshPresets();
+
     startTimerHz (20);
 }
 
@@ -91,6 +98,21 @@ void GainZeroPanel::setKick (float db)
     {
         p->beginChangeGesture();
         p->setValueNotifyingHost (p->convertTo0to1 (db));
+        p->endChangeGesture();
+    }
+}
+
+int GainZeroPanel::getVuRef() const
+{
+    return juce::jlimit (0, 2, juce::roundToInt (proc.apvts.getRawParameterValue ("vuref")->load()));
+}
+
+void GainZeroPanel::setVuRef (int i)
+{
+    if (auto* p = proc.apvts.getParameter ("vuref"))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, 2, i)));
         p->endChangeGesture();
     }
 }
@@ -132,20 +154,23 @@ void GainZeroPanel::resized()
 {
     kickValueArea = { 24, 84, 170, 44 };
 
-    int x = 200;
+    int x = 24;
     for (auto* b : presetButtons)
     {
-        b->setBounds (x, 90, 62, 32);
-        x += 68;
+        b->setBounds (x, 134, 50, 26);
+        x += 54;
     }
 
-    slider.setBounds (24, 132, 556, 22);
+    slider.setBounds (24, 164, 266, 22);
+    vuArea = { 304, 66, 350, 120 };
+    for (int i = 0; i < 3; ++i)
+        vuRefRects[i] = { vuArea.getRight() - 12 - 96 + i * 32, vuArea.getY() + 6, 30, 18 };
 
-    mapArea   = { 24, 168, 560, 510 };
+    mapArea   = { 24, 192, 560, 510 };
     mapPlot   = mapArea.withTrimmedTop (28).withTrimmedLeft (38).withTrimmedBottom (10).withTrimmedRight (6);
-    meterArea = { 596, 168, 62, 510 };
+    meterArea = { 596, 192, 62, 510 };
     meterPlot = { meterArea.getX() + 16, mapPlot.getY(), 30, mapPlot.getHeight() };
-    listArea  = { 670, 168, 190, 510 };
+    listArea  = { 670, 192, 190, 510 };
     readoutArea = { 670, 80, 190, 76 };
 }
 
@@ -172,6 +197,20 @@ void GainZeroPanel::timerCallback()
     else if (! juce::exactlyEqual (holdDb, prevHold))
         repaint (readoutArea);
 
+    const int vuRef = getVuRef();
+    const float vu = juce::Decibels::gainToDecibels (proc.vuLinear.load (std::memory_order_relaxed), -100.0f) - (float) vuRefs[vuRef];
+    if (vuRef != lastVuRef)
+    {
+        lastVuRef = vuRef;
+        repaint (vuArea);
+    }
+
+    if (std::abs (vu - vuDb) > 0.04f)
+    {
+        vuDb = vu;
+        repaint (vuArea);
+    }
+
     const float k = getKick();
     bool changed = false;
 
@@ -197,6 +236,14 @@ void GainZeroPanel::timerCallback()
 
 void GainZeroPanel::mouseDown (const juce::MouseEvent& e)
 {
+    // Números pequenos de calibração do VU
+    for (int i = 0; i < 3; ++i)
+        if (vuRefRects[i].contains (e.getPosition()))
+        {
+            setVuRef (i);
+            return;
+        }
+
     // Clicar num elemento da lista escolhe o que este medidor mede
     if (listArea.contains (e.getPosition()))
     {
@@ -235,7 +282,7 @@ void GainZeroPanel::paint (juce::Graphics& g)
     // Kick
     g.setColour (cMuted);
     g.setFont (font (12.0f, true));
-    g.drawText (U8 ("ONDE O TEU KICK ESTÁ A BATER? (PICO)"), 24, 68, 520, 16, juce::Justification::centredLeft);
+    g.drawText (U8 ("ONDE O TEU KICK ESTÁ A BATER? (PICO)"), 24, 68, 272, 16, juce::Justification::centredLeft);
 
     g.setColour (cAccent);
     {
@@ -254,6 +301,7 @@ void GainZeroPanel::paint (juce::Graphics& g)
     drawMeter (g);
     drawList (g);
     drawReadout (g);
+    drawVu (g);
 }
 
 void GainZeroPanel::drawMap (juce::Graphics& g)
@@ -460,6 +508,96 @@ void GainZeroPanel::drawReadout (juce::Graphics& g)
                 readoutArea.getX(), readoutArea.getY() + 50, readoutArea.getWidth(), 16, juce::Justification::centredLeft);
 }
 
+void GainZeroPanel::drawVu (juce::Graphics& g)
+{
+    g.setColour (cPanel);
+    g.fillRoundedRectangle (vuArea.toFloat(), 10.0f);
+
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+    g.drawText (U8 ("VU · 0 VU = ") + juce::String (vuRefs[getVuRef()]) + " dBFS", vuArea.getX() + 12, vuArea.getY() + 6, 170, 18,
+                juce::Justification::centredLeft);
+
+    // Calibração: números pequenos, clica para mudar
+    g.setFont (font (9.0f, true));
+    g.setColour (cMuted);
+    g.drawText ("CAL.", vuRefRects[0].getX() - 30, vuArea.getY() + 6, 28, 18, juce::Justification::centredRight);
+    for (int i = 0; i < 3; ++i)
+    {
+        const bool on = i == getVuRef();
+        if (on)
+        {
+            g.setColour (cAccent.withAlpha (0.18f));
+            g.fillRoundedRectangle (vuRefRects[i].toFloat(), 4.0f);
+        }
+        g.setColour (on ? cAccent : cMuted);
+        g.setFont (font (11.0f, true));
+        g.drawText (juce::String (vuRefs[i]), vuRefRects[i], juce::Justification::centred);
+    }
+
+    g.setColour (cMuted);
+    g.setFont (font (12.0f, true));
+
+    constexpr int firstVu = -20, lastVu = 3, numLeds = lastVu - firstVu + 1;   // -20 .. +3
+    const bool has  = vuDb > (float) firstVu - 0.5f;
+    const bool over = has && vuDb >= 0.5f;                                      // passou do alvo
+    const bool low  = has && vuDb < -10.0f;                                     // ainda longe do alvo
+
+    // Valor numérico
+    {
+        const auto big = font (30.0f, true);
+        const double r = std::round ((double) vuDb * 10.0) / 10.0;
+        const juce::String txt = has ? ((r > 0.0 ? "+" : "") + juce::String (r, 1).replace (".", ",")) : juce::String ("--");
+        const int w = textWidth (big, txt) + 4;
+        g.setColour (! has ? cMuted : (over ? cRed : (low ? cOrange : cAccent)));
+        g.setFont (big);
+        g.drawText (txt, vuArea.getX() + 12, vuArea.getY() + 26, w, 38, juce::Justification::centredLeft);
+        g.setColour (cMuted);
+        g.setFont (font (13.0f));
+        g.drawText ("VU", vuArea.getX() + 12 + w + 2, vuArea.getY() + 26, 30, 38, juce::Justification::centredLeft);
+    }
+
+    // Tira de LEDs: verde até ao alvo (0 VU), vermelho acima
+    const float x0 = (float) vuArea.getX() + 12.0f;
+    const float innerW = (float) vuArea.getWidth() - 24.0f;
+    const float pitch = innerW / (float) numLeds;
+    const float ledY = (float) vuArea.getY() + 76.0f, ledH = 18.0f;
+
+    for (int k = 0; k < numLeds; ++k)
+    {
+        const int v = firstVu + k;
+        const bool lit = has && vuDb >= (float) v - 0.5f;
+        const auto col = v > 0 ? cRed : (v < -10 ? cOrange : cAccent);   // laranja < -10, verde até ao alvo, vermelho acima
+        const auto r = juce::Rectangle<float> (x0 + (float) k * pitch, ledY, pitch - 2.5f, ledH);
+
+        g.setColour (col.withAlpha (lit ? 1.0f : 0.16f));
+        g.fillRoundedRectangle (r, 2.0f);
+
+        if (v == 0)   // ponto alvo (sweet spot)
+        {
+            g.setColour (cText.withAlpha (0.9f));
+            g.drawRoundedRectangle (r.expanded (1.5f), 3.0f, 1.2f);
+
+            const float cx = r.getCentreX();
+            juce::Path tri;
+            tri.addTriangle (cx - 4.0f, ledY - 8.0f, cx + 4.0f, ledY - 8.0f, cx, ledY - 2.5f);
+            g.setColour (cAccent);
+            g.fillPath (tri);
+            g.setFont (font (9.0f, true));
+            g.drawText ("ALVO", (int) cx - 20, (int) ledY - 21, 40, 12, juce::Justification::centred);
+        }
+    }
+
+    // Números da escala VU clássica
+    g.setFont (font (10.0f, true));
+    for (int v : { -20, -10, -7, -5, -3, 0, 1, 2, 3 })
+    {
+        const float cx = x0 + (float) (v - firstVu) * pitch + (pitch - 2.5f) * 0.5f;
+        g.setColour (v == 0 ? cAccent : (v > 0 ? cRed.withAlpha (0.9f) : cMuted));
+        g.drawText ((v > 0 ? "+" : "") + juce::String (v), (int) cx - 16, (int) (ledY + ledH + 4.0f), 32, 12, juce::Justification::centred);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Janela redimensionável: o painel (880x590) é escalado por transformação,
 // por isso o tamanho muda sem refazer o layout e sem custo no áudio.
@@ -472,7 +610,7 @@ GainZeroEditor::GainZeroEditor (GainZeroProcessor& p)
 
     addAndMakeVisible (panel);
 
-    setResizeLimits (440, 349, 1320, 1047);
+    setResizeLimits (440, 361, 1320, 1083);
     getConstrainer()->setFixedAspectRatio ((double) GainZeroPanel::baseW / (double) GainZeroPanel::baseH);
     setResizable (true, true);
 
